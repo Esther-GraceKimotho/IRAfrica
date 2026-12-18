@@ -3,7 +3,7 @@ import { supabase, isSupabaseConfigured } from "./supabase";
 import {
   BookOpen, Search, Menu, X, Feather, Users, Trophy, LogIn, Plus,
   LogOut, Library, MessageCircle, ShieldCheck, CheckCircle, XCircle,
-  Clock, BookMarked, LayoutDashboard, RefreshCw
+  Clock, BookMarked, RefreshCw, FileText, Download, Trash2, KeyRound
 } from "lucide-react";
 
 const starterBooks = [
@@ -12,6 +12,12 @@ const starterBooks = [
 ];
 
 const genres = ["All stories", "Romance", "Fiction", "Fantasy", "Mystery", "Thriller", "Poetry", "Young Adult", "Non-fiction"];
+const MAX_MANUSCRIPT_SIZE = 50 * 1024 * 1024;
+const ALLOWED_MANUSCRIPT_TYPES = [
+  "application/pdf",
+  "application/epub+zip",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+];
 
 function App() {
   const [books, setBooks] = useState(starterBooks);
@@ -27,6 +33,9 @@ function App() {
   const [authMode, setAuthMode] = useState("login");
   const [auth, setAuth] = useState({ email: "", password: "", name: "", role: "reader" });
   const [draft, setDraft] = useState({ title: "", genre: "Romance", description: "", cover_url: "" });
+  const [manuscriptFile, setManuscriptFile] = useState(null);
+  const [resetPassword, setResetPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [loadingProfile, setLoadingProfile] = useState(false);
 
@@ -38,8 +47,14 @@ function App() {
       if (error) setNotice(error.message);
       setUser(data.session?.user ?? null);
     });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       setUser(session?.user ?? null);
+      if (event === "PASSWORD_RECOVERY") {
+        setResetPassword("");
+        setConfirmPassword("");
+        setView("resetPassword");
+        setNotice("Choose a new password for your InkRoute account.");
+      }
     });
     return () => {
       alive = false;
@@ -54,6 +69,7 @@ function App() {
     else {
       setProfile(null);
       setMyBooks([]);
+      setAdminBooks([]);
       if (["dashboard", "admin", "writer", "reader"].includes(view)) setView("home");
     }
   }, [user]);
@@ -74,12 +90,12 @@ function App() {
   async function loadBooks() {
     if (!supabase) return;
     const { data, error } = await supabase.from("books")
-      .select("id,title,author_name,genre,description,cover_url,status")
+      .select("id,title,author_name,genre,description,cover_url,status,manuscript_path,manuscript_name")
       .eq("status", "published").order("created_at", { ascending: false });
     if (!error && data) {
       const mapped = data.map(b => ({ ...b, author: b.author_name, source: "database" }));
       setBooks([...mapped, ...starterBooks.filter(s => !mapped.some(b => b.title.toLowerCase() === s.title.toLowerCase()))]);
-    }
+    } else if (error) setNotice(`Could not refresh the library: ${error.message}`);
   }
 
   async function loadProfile(currentUser) {
@@ -94,7 +110,7 @@ function App() {
   async function loadMyBooks() {
     if (!supabase || !user) return;
     const { data, error } = await supabase.from("books")
-      .select("id,title,genre,description,cover_url,status,rejection_reason,created_at")
+      .select("id,title,genre,description,cover_url,status,rejection_reason,created_at,manuscript_path,manuscript_name")
       .eq("author_id", user.id).order("created_at", { ascending: false });
     if (error) setNotice(error.message);
     else setMyBooks(data || []);
@@ -103,7 +119,7 @@ function App() {
   async function loadAdminBooks() {
     if (!supabase || profile?.role !== "admin") return;
     const { data, error } = await supabase.from("books")
-      .select("id,title,author_name,author_id,genre,description,status,rejection_reason,created_at")
+      .select("id,title,author_name,author_id,genre,description,status,rejection_reason,created_at,manuscript_path,manuscript_name")
       .order("created_at", { ascending: false });
     if (error) setNotice(`Could not load submissions: ${error.message}`);
     else setAdminBooks(data || []);
@@ -155,6 +171,51 @@ function App() {
     setBusy(false);
   }
 
+  async function sendPasswordReset() {
+    if (!supabase) return setNotice("Connect Supabase before requesting a password reset.");
+    if (!auth.email.trim()) return setNotice("Enter your account email address first.");
+    setBusy(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(auth.email.trim(), {
+      redirectTo: window.location.origin
+    });
+    setNotice(error ? error.message : "If an account exists for that email, a password-reset link has been sent. Check your inbox and spam folder.");
+    setBusy(false);
+  }
+
+  async function saveNewPassword(e) {
+    e.preventDefault();
+    if (!supabase) return;
+    if (resetPassword.length < 6) return setNotice("Your password must contain at least 6 characters.");
+    if (resetPassword !== confirmPassword) return setNotice("The passwords do not match.");
+    setBusy(true);
+    const { error } = await supabase.auth.updateUser({ password: resetPassword });
+    if (error) setNotice(error.message);
+    else {
+      setNotice("Your password has been updated. You can now continue to InkRoute Africa.");
+      setResetPassword("");
+      setConfirmPassword("");
+      if (user) setView(dashboardForRole(profile?.role || "reader"));
+      else setView("auth");
+    }
+    setBusy(false);
+  }
+
+  async function updatePassword(e) {
+    e.preventDefault();
+    if (!supabase || !user) return;
+    if (resetPassword.length < 6) return setNotice("Your new password must contain at least 6 characters.");
+    if (resetPassword !== confirmPassword) return setNotice("The passwords do not match.");
+    setBusy(true);
+    const { error } = await supabase.auth.updateUser({ password: resetPassword });
+    if (error) setNotice(error.message);
+    else {
+      setNotice("Your password has been changed successfully.");
+      setResetPassword("");
+      setConfirmPassword("");
+    }
+    setBusy(false);
+  }
+
   async function submitBook(e) {
     e.preventDefault();
     setBusy(true);
@@ -164,21 +225,88 @@ function App() {
       setBusy(false);
       return;
     }
+    if (!manuscriptFile) {
+      setNotice("Please attach the complete manuscript (PDF, EPUB or DOCX) before submitting.");
+      setBusy(false);
+      return;
+    }
+    const extension = manuscriptFile.name.split(".").pop()?.toLowerCase();
+    const allowedExtensions = ["pdf", "epub", "docx"];
+    if (!allowedExtensions.includes(extension) || (manuscriptFile.type && !ALLOWED_MANUSCRIPT_TYPES.includes(manuscriptFile.type))) {
+      setNotice("Unsupported file. Please upload a PDF, EPUB or DOCX manuscript.");
+      setBusy(false);
+      return;
+    }
+    if (manuscriptFile.size > MAX_MANUSCRIPT_SIZE) {
+      setNotice("Your manuscript is larger than the 50 MB upload limit.");
+      setBusy(false);
+      return;
+    }
+
+    const safeName = manuscriptFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const filePath = `${user.id}/${crypto.randomUUID()}-${safeName}`;
+    const { error: uploadError } = await supabase.storage.from("book-manuscripts").upload(filePath, manuscriptFile, {
+      contentType: manuscriptFile.type || undefined,
+      upsert: false
+    });
+    if (uploadError) {
+      setNotice(`The manuscript could not be uploaded: ${uploadError.message}`);
+      setBusy(false);
+      return;
+    }
+
     const payload = {
       ...draft,
       author_id: user.id,
       author_name: profile?.full_name || user.user_metadata?.full_name || user.email,
-      status: "pending"
+      status: "pending",
+      manuscript_path: filePath,
+      manuscript_name: manuscriptFile.name,
+      manuscript_type: manuscriptFile.type || extension,
+      manuscript_size: manuscriptFile.size
     };
     const { error } = await supabase.from("books").insert(payload);
-    if (error) setNotice(error.message);
-    else {
-      setNotice("Your book has been submitted for review. It will appear publicly after approval.");
+    if (error) {
+      await supabase.storage.from("book-manuscripts").remove([filePath]);
+      setNotice(`The book details could not be saved: ${error.message}`);
+    } else {
+      setNotice("Your complete manuscript has been uploaded and submitted for review. It will appear publicly after approval.");
       setDraft({ title: "", genre: "Romance", description: "", cover_url: "" });
-      loadMyBooks();
-      if (profile.role === "admin") loadAdminBooks();
+      setManuscriptFile(null);
+      const fileInput = document.getElementById("manuscript-upload");
+      if (fileInput) fileInput.value = "";
+      await loadMyBooks();
+      if (profile.role === "admin") await loadAdminBooks();
     }
     setBusy(false);
+  }
+
+  async function deleteBook(book) {
+    if (!supabase || !window.confirm(`Delete “${book.title}”? This cannot be undone.`)) return;
+    setBusy(true);
+    if (book.manuscript_path) {
+      const { error: fileError } = await supabase.storage.from("book-manuscripts").remove([book.manuscript_path]);
+      if (fileError) {
+        setNotice(`The manuscript file could not be deleted: ${fileError.message}. The book record was not deleted.`);
+        setBusy(false);
+        return;
+      }
+    }
+    const { error } = await supabase.from("books").delete().eq("id", book.id);
+    if (error) setNotice(`Could not delete the book: ${error.message}`);
+    else {
+      setNotice("The book and its uploaded manuscript have been deleted.");
+      await Promise.all([loadMyBooks(), profile?.role === "admin" ? loadAdminBooks() : Promise.resolve(), loadBooks()]);
+    }
+    setBusy(false);
+  }
+
+  async function openManuscript(book) {
+    if (!supabase || !book.manuscript_path) return setNotice("No manuscript file is attached to this book.");
+    const { data, error } = await supabase.storage.from("book-manuscripts")
+      .createSignedUrl(book.manuscript_path, 60 * 5);
+    if (error) setNotice(`Could not open the manuscript: ${error.message}`);
+    else window.open(data.signedUrl, "_blank", "noopener,noreferrer");
   }
 
   async function reviewBook(bookId, status) {
@@ -246,7 +374,7 @@ function App() {
         <div className="genre-tabs">{genres.map(g => <button key={g} className={genre === g ? "active" : ""} onClick={() => setGenre(g)}>{g}</button>)}</div>
         <div className="book-grid">{visibleBooks.map(book => <article className="book-card" key={book.id}>
           <div className="cover-placeholder"><div className="cover-lines"/><Feather size={27}/><span>{book.title}</span><small>{book.author}</small></div>
-          <div className="book-info"><span className="book-genre">{book.genre}</span><h3>{book.title}</h3><p>by {book.author}</p><button onClick={() => setNotice("The reading experience will be added in the next development phase.")}>View book <span>↗</span></button></div>
+          <div className="book-info"><span className="book-genre">{book.genre}</span><h3>{book.title}</h3><p>by {book.author}</p><button onClick={() => book.manuscript_path ? openManuscript(book) : setNotice("The reading experience for this title will be added in a later phase.")}>View book <span>↗</span></button></div>
         </article>)}
         {!visibleBooks.length && <p className="empty-state">No books match that search yet. Try another genre or search term.</p>}</div>
       </main>
@@ -260,9 +388,16 @@ function App() {
         <label>Password<input required type="password" minLength="6" value={auth.password} onChange={e => setAuth({ ...auth, password: e.target.value })} placeholder="At least 6 characters"/></label>
         <button className="primary-btn full" disabled={busy}>{busy ? "Please wait…" : authMode === "login" ? "Sign in" : "Create account"}</button>
       </form>
+      {authMode === "login" && <button className="forgot-password" type="button" onClick={sendPasswordReset} disabled={busy}>Forgot your password?</button>}
       <p className="switch-auth">{authMode === "login" ? "New to InkRoute?" : "Already have an account?"} <button onClick={() => setAuthMode(authMode === "login" ? "signup" : "login")}>{authMode === "login" ? "Create an account" : "Sign in"}</button></p>
       {!isSupabaseConfigured && <p className="setup-hint">Demo preview: connect your Supabase project to activate account creation and sign-in.</p>}
     </div></main>}
+
+    {view === "resetPassword" && <main className="form-page"><div className="form-card"><span className="eyebrow">ACCOUNT SECURITY</span><h1>Choose a new password.</h1><p>Use a password you have not used elsewhere.</p><form onSubmit={saveNewPassword}>
+      <label>New password<input required type="password" minLength="6" value={resetPassword} onChange={e => setResetPassword(e.target.value)} placeholder="At least 6 characters"/></label>
+      <label>Confirm new password<input required type="password" minLength="6" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="Enter it again"/></label>
+      <button className="primary-btn full" disabled={busy}>{busy ? "Updating…" : "Reset password"}</button>
+    </form></div></main>}
 
     {view === "admin" && <main className="dashboard-page">
       <div className="dashboard-heading"><span className="eyebrow">INKROUTE CONTROL ROOM</span><h1>Administrator <em>dashboard.</em></h1><p>Welcome{profile?.full_name ? `, ${profile.full_name}` : ""}. Review submissions and oversee the publishing queue.</p></div>
@@ -277,25 +412,31 @@ function App() {
           <div className="panel-heading"><div><h2><ShieldCheck size={20}/> Book submissions</h2><p className="muted">Approve a submission to make it visible in the public library.</p></div><button className="secondary-btn" onClick={loadAdminBooks}><RefreshCw size={15}/> Refresh</button></div>
           {!adminBooks.length ? <p className="empty-state">No book submissions found yet.</p> : <div className="submission-list">
             {adminBooks.map(book => <article className="submission-card" key={book.id}>
-              <div className="submission-main"><span className={`status-pill ${book.status}`}>{book.status}</span><h3>{book.title}</h3><p>By {book.author_name} · {book.genre}</p><p className="submission-description">{book.description}</p>{book.rejection_reason && <small>Reason: {book.rejection_reason}</small>}</div>
-              {book.status === "pending" && <div className="submission-actions"><button className="approve-btn" onClick={() => reviewBook(book.id, "published")}><CheckCircle size={15}/> Approve</button><button className="reject-btn" onClick={() => reviewBook(book.id, "rejected")}><XCircle size={15}/> Reject</button></div>}
+              <div className="submission-main"><span className={`status-pill ${book.status}`}>{book.status}</span><h3>{book.title}</h3><p>By {book.author_name} · {book.genre}</p><p className="submission-description">{book.description}</p>{book.manuscript_name && <p className="file-attached"><FileText size={15}/> {book.manuscript_name}</p>}{book.rejection_reason && <small>Reason: {book.rejection_reason}</small>}</div>
+              <div className="submission-actions">{book.manuscript_path && <button className="secondary-btn" onClick={() => openManuscript(book)}><Download size={15}/> Manuscript</button>}{book.status === "pending" && <><button className="approve-btn" onClick={() => reviewBook(book.id, "published")}><CheckCircle size={15}/> Approve</button><button className="reject-btn" onClick={() => reviewBook(book.id, "rejected")}><XCircle size={15}/> Reject</button></>}<button className="reject-btn" onClick={() => deleteBook(book)} disabled={busy}><Trash2 size={15}/> Delete</button></div>
             </article>)}
           </div>}
         </section>
+        <PasswordPanel resetPassword={resetPassword} setResetPassword={setResetPassword} confirmPassword={confirmPassword} setConfirmPassword={setConfirmPassword} onSubmit={updatePassword} busy={busy}/>
       </>}
     </main>}
 
     {view === "writer" && <main className="dashboard-page">
-      <div className="dashboard-heading"><span className="eyebrow">AUTHOR STUDIO</span><h1>Your stories, <em>your space.</em></h1><p>Welcome{profile?.full_name ? `, ${profile.full_name}` : ""}. Submit your work and follow its publication progress.</p></div>
+      <div className="dashboard-heading"><span className="eyebrow">AUTHOR STUDIO</span><h1>Your stories, <em>your space.</em></h1><p>Welcome{profile?.full_name ? `, ${profile.full_name}` : ""}. Upload your complete manuscript and follow its publication progress.</p></div>
       {profile?.role !== "writer" && profile?.role !== "admin" ? <AccessDenied onHome={() => nav("home")}/> : <div className="dashboard-grid">
-        <section className="panel"><h2><Plus size={19}/> Submit a book</h2><p className="muted">New submissions are reviewed before appearing in the public library.</p>
-          <form onSubmit={submitBook}><label>Book title<input required value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} placeholder="Enter your book title"/></label><label>Genre<select value={draft.genre} onChange={e => setDraft({ ...draft, genre: e.target.value })}>{genres.slice(1).map(g => <option key={g}>{g}</option>)}</select></label><label>Short description<textarea required rows="4" value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} placeholder="Tell readers what your book is about"/></label><label>Cover image URL <span className="muted">(optional for now)</span><input value={draft.cover_url} onChange={e => setDraft({ ...draft, cover_url: e.target.value })} placeholder="https://..."/></label><button className="primary-btn full" disabled={busy}>{busy ? "Submitting…" : "Submit for approval"}</button></form>
+        <section className="panel"><h2><Plus size={19}/> Submit a book</h2><p className="muted">Attach the complete manuscript. New submissions are reviewed before publication.</p>
+          <form onSubmit={submitBook}><label>Book title<input required value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} placeholder="Enter your book title"/></label><label>Genre<select value={draft.genre} onChange={e => setDraft({ ...draft, genre: e.target.value })}>{genres.slice(1).map(g => <option key={g}>{g}</option>)}</select></label><label>Short description<textarea required rows="4" value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} placeholder="Tell readers what your book is about"/></label><label>Cover image URL <span className="muted">(optional)</span><input value={draft.cover_url} onChange={e => setDraft({ ...draft, cover_url: e.target.value })} placeholder="https://..."/></label>
+            <label>Complete manuscript <span className="muted">(PDF, EPUB or DOCX · max 50 MB)</span><input id="manuscript-upload" type="file" accept=".pdf,.epub,.docx,application/pdf,application/epub+zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required onChange={e => setManuscriptFile(e.target.files?.[0] || null)}/></label>
+            {manuscriptFile && <p className="file-attached"><FileText size={16}/> {manuscriptFile.name} · {(manuscriptFile.size / (1024 * 1024)).toFixed(2)} MB</p>}
+            <button className="primary-btn full" disabled={busy}>{busy ? "Uploading manuscript…" : "Upload and submit for approval"}</button>
+          </form>
         </section>
         <section className="panel side-panel"><h2><BookMarked size={19}/> My submissions</h2><button className="secondary-btn" onClick={loadMyBooks}><RefreshCw size={15}/> Refresh</button>
-          {!myBooks.length ? <p className="empty-state">You haven't submitted a book yet.</p> : myBooks.map(book => <div className="my-book-row" key={book.id}><div><b>{book.title}</b><small>{book.genre}</small></div><span className={`status-pill ${book.status}`}>{book.status}</span></div>)}
-          <div className="future-feature"><MessageCircle/><div><b>Coming next</b><small>Chapter uploads, manuscript files, author profiles and readership insights.</small></div></div>
+          {!myBooks.length ? <p className="empty-state">You haven't submitted a book yet.</p> : myBooks.map(book => <div className="my-book-row" key={book.id}><div><b>{book.title}</b><small>{book.genre}{book.manuscript_name ? ` · ${book.manuscript_name}` : ""}</small>{book.rejection_reason && <small>Reason: {book.rejection_reason}</small>}</div><div className="my-book-actions"><span className={`status-pill ${book.status}`}>{book.status}</span>{book.manuscript_path && <button className="icon-action" title="Open manuscript" onClick={() => openManuscript(book)}><Download size={16}/></button>}<button className="icon-action danger" title="Delete book" onClick={() => deleteBook(book)} disabled={busy}><Trash2 size={16}/></button></div></div>)}
+          <div className="future-feature"><MessageCircle/><div><b>Coming next</b><small>Chapter-by-chapter publishing, author profiles and readership insights.</small></div></div>
         </section>
       </div>}
+      <PasswordPanel resetPassword={resetPassword} setResetPassword={setResetPassword} confirmPassword={confirmPassword} setConfirmPassword={setConfirmPassword} onSubmit={updatePassword} busy={busy}/>
     </main>}
 
     {view === "reader" && <main className="dashboard-page">
@@ -304,12 +445,21 @@ function App() {
         <BookOpen size={30}/><h2>Your library is waiting.</h2><p>Browse the public catalogue, explore genres and find a story to settle into.</p><button className="primary-btn" onClick={() => nav("home")}>Explore published books <BookOpen size={16}/></button>
         <p className="muted">Saved books, reading progress, reviews and author follows will be added in the next development phase.</p>
       </div>}
+      <PasswordPanel resetPassword={resetPassword} setResetPassword={setResetPassword} confirmPassword={confirmPassword} setConfirmPassword={setConfirmPassword} onSubmit={updatePassword} busy={busy}/>
     </main>}
 
     {view === "community" && <InfoPage icon={<Users/>} title="Stories are better together." text="Book clubs, genre circles and chapter-by-chapter discussions are part of the InkRoute community. Discussion rooms are on our development roadmap." action="Explore the library" onAction={() => nav("home")}/>}
     {view === "competitions" && <InfoPage icon={<Trophy/>} title="A little friendly competition." text="Writing prompts, themed challenges, reader voting and a community leaderboard are planned for a future release." action="Back to the library" onAction={() => nav("home")}/>}
     <footer><div className="footer-brand"><Feather/><b>InkRoute Africa</b></div><p>A home for stories, readers and writers.</p><small>© {new Date().getFullYear()} InkRoute Africa. Built for stories that deserve to be read.</small></footer>
   </div>;
+}
+
+function PasswordPanel({ resetPassword, setResetPassword, confirmPassword, setConfirmPassword, onSubmit, busy }) {
+  return <section className="panel password-panel"><h2><KeyRound size={19}/> Change your password</h2><p className="muted">Update your account password at any time.</p><form onSubmit={onSubmit} className="password-form">
+    <label>New password<input type="password" minLength="6" required value={resetPassword} onChange={e => setResetPassword(e.target.value)} placeholder="At least 6 characters"/></label>
+    <label>Confirm new password<input type="password" minLength="6" required value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="Enter it again"/></label>
+    <button className="primary-btn" disabled={busy}>{busy ? "Updating…" : "Change password"}</button>
+  </form></section>;
 }
 
 function Stat({ icon, label, value }) {
