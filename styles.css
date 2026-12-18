@@ -261,6 +261,93 @@
     flex-direction: column;
   }
 
+
+   /* Manuscript uploads and account security */
+.file-attached {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #426b55;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.forgot-password {
+  display: block;
+  margin: 14px 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #a77b37;
+  cursor: pointer;
+  font: inherit;
+}
+
+.password-panel {
+  margin-top: 24px;
+}
+
+.password-panel h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.password-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: end;
+}
+
+.password-form button {
+  width: fit-content;
+}
+
+.my-book-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.icon-action {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #ded8ca;
+  border-radius: 8px;
+  background: #fff;
+  color: #173d32;
+  cursor: pointer;
+}
+
+.icon-action.danger {
+  color: #a33d35;
+}
+
+.icon-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.submission-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+@media (max-width: 650px) {
+  .password-form {
+    grid-template-columns: 1fr;
+  }
+
+  .password-form button {
+    width: 100%;
+  }
+}
   .reader-welcome {
     padding: 25px;
   }
