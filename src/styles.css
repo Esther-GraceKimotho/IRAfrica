@@ -99,3 +99,91 @@
   .ink-reader-paper { min-height: 68vh; padding: 28px 22px; }
   .ink-reader-epub { height: 68vh; min-height: 480px; }
 }
+
+.ink-reader-bottom-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 24px 16px;
+  margin: 20px auto;
+  width: 100%;
+}
+
+.ink-reader-bottom-navigation button {
+  padding: 12px 28px;
+  border: 1px solid var(--reader-border, #c8b99f);
+  border-radius: 30px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.2s ease;
+}
+
+.ink-reader-bottom-navigation button:hover:not(:disabled) {
+  background: rgba(128, 128, 128, 0.15);
+}
+
+.ink-reader-bottom-navigation button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.ink-reader-bottom-navigation span {
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+@media (max-width: 600px) {
+  .ink-reader-bottom-navigation {
+    gap: 12px;
+  }
+
+  .ink-reader-bottom-navigation button {
+    padding: 11px 20px;
+  }
+}
+
+/* PDF chapter and section headings */
+.ink-reader-pdf-heading {
+  font-size: 1.45em;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  margin-top: 2em;
+  margin-bottom: 1.2em;
+  color: #55432e;
+}
+
+/* DOCX heading hierarchy */
+.ink-reader-docx h1 {
+  font-size: 2em;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.3;
+  margin: 1.8em 0 1.2em;
+  color: #55432e;
+}
+
+.ink-reader-docx h2 {
+  font-size: 1.55em;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 1.5em 0 0.8em;
+  color: #55432e;
+}
+
+.ink-reader-docx h3 {
+  font-size: 1.25em;
+  font-weight: 700;
+  margin: 1.2em 0 0.6em;
+}
+
+/* Dark reading theme */
+.reader-theme-dark .ink-reader-pdf-heading,
+.reader-theme-dark .ink-reader-docx h1,
+.reader-theme-dark .ink-reader-docx h2,
+.reader-theme-dark .ink-reader-docx h3 {
+  color: #e5c58b;
+}

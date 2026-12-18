@@ -143,6 +143,30 @@ function reconstructPdfParagraphs(items, pageWidth) {
   return paragraphs.filter(Boolean);
 }
 
+
+function isLikelyPdfHeading(text) {
+  const value = text.trim();
+
+  if (!value || value.length > 90) return false;
+
+  // Recognise common chapter and section labels.
+  if (/^(chapter|part|prologue|epilogue|introduction|conclusion)\b/i.test(value)) {
+    return true;
+  }
+
+  // Recognise short, fully capitalised headings.
+  if (
+    value.length >= 3 &&
+    value.length <= 65 &&
+    value === value.toUpperCase() &&
+    /[A-Z]/.test(value)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 export default function BookReader({ book, supabase, onClose }) {
   const format = getFormat(book);
   const [loading, setLoading] = useState(true);
@@ -292,20 +316,54 @@ export default function BookReader({ book, supabase, onClose }) {
     };
   }, [book?.id, book?.manuscript_path, format, supabase, isPdf, isEpub, isDocx]);
 
-  useEffect(() => {
-    if (!isEpub || !renditionRef.current) return;
-    renditionRef.current.themes.fontSize(`${fontSize}%`);
-    renditionRef.current.themes.default({
-      body: {
-        color: theme === "dark" ? "#eee8dc" : "#302b23",
-        background: theme === "dark" ? "#202722" : theme === "sepia" ? "#f4ecd9" : "#fffdf8",
-        "font-family": "Georgia, 'Times New Roman', serif",
-        "line-height": "1.85"
-      },
-      p: { "line-height": "1.85" },
-      a: { color: "#98723b" }
-    });
-  }, [fontSize, theme, isEpub, loading]);
+  
+useEffect(() => {
+  if (!isEpub || !renditionRef.current) return;
+
+  renditionRef.current.themes.fontSize(`${fontSize}%`);
+
+  renditionRef.current.themes.default({
+    body: {
+      color: theme === "dark" ? "#eee8dc" : "#302b23",
+      background: theme === "dark" ? "#202722" : theme === "sepia" ? "#f4ecd9" : "#fffdf8",
+      "font-family": "Georgia, 'Times New Roman', serif",
+      "line-height": "1.85"
+    },
+    p: {
+      "line-height": "1.85",
+      "font-size": "1em"
+    },
+    h1: {
+      "font-family": "Georgia, 'Times New Roman', serif",
+      "font-size": "2em",
+      "font-weight": "bold",
+      "line-height": "1.3",
+      "text-align": "center",
+      "margin-top": "1.8em",
+      "margin-bottom": "1.2em",
+      color: theme === "dark" ? "#e5c58b" : "#55432e"
+    },
+    h2: {
+      "font-family": "Georgia, 'Times New Roman', serif",
+      "font-size": "1.55em",
+      "font-weight": "bold",
+      "line-height": "1.4",
+      "margin-top": "1.5em",
+      "margin-bottom": "0.8em",
+      color: theme === "dark" ? "#e5c58b" : "#55432e"
+    },
+    h3: {
+      "font-size": "1.25em",
+      "font-weight": "bold",
+      "margin-top": "1.2em",
+      "margin-bottom": "0.6em"
+    },
+    a: {
+      color: "#98723b"
+    }
+  });
+}, [fontSize, theme, isEpub, loading]);
+
 
   const docHeadings = useMemo(() => {
     if (!docHtml) return [];
@@ -432,14 +490,20 @@ export default function BookReader({ book, supabase, onClose }) {
             {isPdf && currentPdfPage && (
               <article className="ink-reader-paper ink-reader-pdf" style={paperStyle}>
                 <div className="ink-reader-page-number">— {currentPdfPage.number} —</div>
-                {currentPdfPage.paragraphs.map((paragraph, index) => (
-                  <p
-                    className="ink-reader-pdf-paragraph"
-                    key={`${currentPdfPage.number}-${index}`}
-                  >
-                    {paragraph}
-                  </p>
-                ))}
+                {currentPdfPage.paragraphs.map((paragraph, index) => {
+  const heading = isLikelyPdfHeading(paragraph);
+
+  return (
+    <p
+      className={`ink-reader-pdf-paragraph ${
+        heading ? "ink-reader-pdf-heading" : ""
+      }`}
+      key={`${currentPdfPage.number}-${index}`}
+    >
+      {paragraph}
+    </p>
+  );
+})}
               </article>
             )}
 
@@ -455,6 +519,30 @@ export default function BookReader({ book, supabase, onClose }) {
               />
             )}
           </section>
+        </div>
+      )}
+
+            {(isPdf || isEpub) && !loading && !error && (
+        <div className="ink-reader-bottom-navigation">
+          <button
+            onClick={goPrevious}
+            disabled={isPdf && pdfPage === 0}
+          >
+            Previous
+          </button>
+
+          <span>
+            {isPdf
+              ? `${Math.min(pdfPage + 1, totalPages)} / ${totalPages || "—"}`
+              : epubLocation || "Reading"}
+          </span>
+
+          <button
+            onClick={goNext}
+            disabled={isPdf && pdfPage >= totalPages - 1}
+          >
+            Next
+          </button>
         </div>
       )}
 
