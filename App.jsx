@@ -5,6 +5,7 @@ import {
   LogOut, Library, MessageCircle, ShieldCheck, CheckCircle, XCircle,
   Clock, BookMarked, RefreshCw, FileText, Download, Trash2, KeyRound
 } from "lucide-react";
+import BookReader from "./BookReader";
 
 const starterBooks = [
   { id: "almost-then-always", title: "Almost, Then Always", author: "Esther Grace Kimotho", genre: "Romance", description: "A story about longing, timing and the quiet ways love changes us.", status: "published", cover_url: "", source: "starter" },
