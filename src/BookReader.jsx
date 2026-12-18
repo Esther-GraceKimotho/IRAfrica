@@ -17,27 +17,130 @@ function getFormat(book) {
   return "unknown";
 }
 
-function groupPdfText(items) {
-  const rows = new Map();
+/**
+ * Reconstructs ordinary, single-column book text from PDF.js positioned text
+ * fragments. Unlike the previous version, it does not make every visual line
+ * a separate paragraph.
+ */
+function reconstructPdfParagraphs(items, pageWidth) {
+  const usable = (items || []).filter(item => item.str?.trim() && item.transform);
+  if (!usable.length) return [];
 
-  for (const item of items) {
-    if (!item.str?.trim()) continue;
-    const y = Math.round(item.transform?.[5] ?? 0);
-    const existing = rows.get(y) || [];
-    existing.push(item);
-    rows.set(y, existing);
+  const heights = usable
+    .map(item => Math.abs(item.height || item.transform?.[3] || 0))
+    .filter(value => value > 0);
+  const sortedHeights = [...heights].sort((a, b) => a - b);
+  const medianHeight = sortedHeights.length
+    ? sortedHeights[Math.floor(sortedHeights.length / 2)]
+    : 10;
+  const baselineTolerance = Math.max(1.5, Math.min(3.5, medianHeight * 0.28));
+
+  // Cluster text fragments that share approximately the same baseline.
+  const lines = [];
+  const ordered = [...usable].sort((a, b) => {
+    const yDifference = (b.transform[5] || 0) - (a.transform[5] || 0);
+    return Math.abs(yDifference) > baselineTolerance
+      ? yDifference
+      : (a.transform[4] || 0) - (b.transform[4] || 0);
+  });
+
+  for (const item of ordered) {
+    const x = item.transform[4] || 0;
+    const y = item.transform[5] || 0;
+    let line = lines.find(candidate => Math.abs(candidate.y - y) <= baselineTolerance);
+
+    if (!line) {
+      line = { y, items: [] };
+      lines.push(line);
+    }
+    line.items.push({ ...item, x, y });
+    // Average the baseline slightly to accommodate mixed fonts on one line.
+    line.y = line.items.reduce((sum, part) => sum + part.y, 0) / line.items.length;
   }
 
-  return [...rows.entries()]
-    .sort((a, b) => b[0] - a[0])
-    .map(([, row]) => row
-      .sort((a, b) => (a.transform?.[4] ?? 0) - (b.transform?.[4] ?? 0))
-      .map(item => item.str)
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim())
-    .filter(Boolean)
-    .join("\n\n");
+  const visualLines = lines
+    .map(line => {
+      const fragments = line.items.sort((a, b) => a.x - b.x);
+      let text = "";
+      let previous = null;
+
+      for (const fragment of fragments) {
+        const part = fragment.str.replace(/\s+/g, " ").trim();
+        if (!part) continue;
+
+        if (previous) {
+          const previousEnd = previous.x + Math.max(0, previous.width || 0);
+          const gap = fragment.x - previousEnd;
+          const fontSize = Math.max(
+            1,
+            Math.abs(fragment.height || fragment.transform?.[3] || medianHeight)
+          );
+          const needsSpace = gap > Math.max(1.2, fontSize * 0.16)
+            && !/[([{"'—-]$/.test(text)
+            && !/^[,.;:!?%)\]}]/.test(part);
+
+          if (needsSpace && !/\s$/.test(text)) text += " ";
+        }
+
+        text += part;
+        previous = fragment;
+      }
+
+      const first = fragments[0];
+      const last = fragments[fragments.length - 1];
+      const right = last ? last.x + Math.max(0, last.width || 0) : 0;
+
+      return {
+        y: line.y,
+        x: first?.x || 0,
+        right,
+        text: text.replace(/\s+/g, " ").trim(),
+        height: medianHeight
+      };
+    })
+    .filter(line => line.text)
+    .sort((a, b) => b.y - a.y);
+
+  if (!visualLines.length) return [];
+
+  const leftMargin = Math.min(...visualLines.map(line => line.x));
+  const typicalLineGap = medianHeight * 1.45;
+  const paragraphGapThreshold = Math.max(medianHeight * 0.72, typicalLineGap * 0.48);
+  const paragraphs = [];
+  let current = "";
+
+  for (let index = 0; index < visualLines.length; index += 1) {
+    const line = visualLines[index];
+    const previous = visualLines[index - 1];
+
+    if (!previous) {
+      current = line.text;
+      continue;
+    }
+
+    const verticalGap = previous.y - line.y;
+    const indentation = line.x - leftMargin;
+    const isIndentedNewParagraph = indentation > medianHeight * 1.15;
+    const isLargeVerticalGap = verticalGap > paragraphGapThreshold;
+    const isNewParagraph = isLargeVerticalGap || isIndentedNewParagraph;
+
+    if (isNewParagraph && current.trim()) {
+      paragraphs.push(current.trim());
+      current = line.text;
+    } else {
+      // A hyphen at a line ending usually means a word was split for layout.
+      if (/-$/.test(current) && /^[a-z]/.test(line.text)) {
+        current = current.slice(0, -1) + line.text;
+      } else {
+        current += ` ${line.text}`;
+      }
+    }
+  }
+
+  if (current.trim()) paragraphs.push(current.trim());
+
+  // Avoid returning an empty result if a PDF uses unusual positioning.
+  return paragraphs.filter(Boolean);
 }
 
 export default function BookReader({ book, supabase, onClose }) {
@@ -51,8 +154,6 @@ export default function BookReader({ book, supabase, onClose }) {
   const [docHtml, setDocHtml] = useState("");
   const [epubLocation, setEpubLocation] = useState("");
   const [epubToc, setEpubToc] = useState([]);
-  const [epubChapters, setEpubChapters] = useState([]);
-  const [activeChapter, setActiveChapter] = useState("");
   const [progress, setProgress] = useState(0);
   const epubHostRef = useRef(null);
   const renditionRef = useRef(null);
@@ -69,6 +170,7 @@ export default function BookReader({ book, supabase, onClose }) {
     let cancelled = false;
     let publication = null;
     let rendition = null;
+    let epubObjectUrl = null;
 
     async function loadBook() {
       setLoading(true);
@@ -77,7 +179,6 @@ export default function BookReader({ book, supabase, onClose }) {
       setPdfPage(0);
       setDocHtml("");
       setEpubToc([]);
-      setEpubChapters([]);
       setProgress(0);
 
       if (!supabase || !book?.manuscript_path) {
@@ -113,13 +214,19 @@ export default function BookReader({ book, supabase, onClose }) {
           if (cancelled) return;
           const page = await pdf.getPage(pageNumber);
           const textContent = await page.getTextContent();
-          const text = groupPdfText(textContent.items || []);
-          pages.push({ number: pageNumber, text });
+          const viewport = page.getViewport({ scale: 1 });
+          const paragraphs = reconstructPdfParagraphs(
+            textContent.items || [],
+            viewport.width
+          );
+          pages.push({ number: pageNumber, paragraphs });
         }
 
         if (cancelled) return;
-        if (pages.every(page => !page.text.trim())) {
-          throw new Error("This PDF appears to contain scanned page images rather than selectable text. It needs OCR processing before it can be displayed as a reflowable ebook.");
+        if (pages.every(page => page.paragraphs.length === 0)) {
+          throw new Error(
+            "This PDF appears to contain scanned page images rather than selectable text. It needs OCR processing before it can be displayed as a reflowable ebook."
+          );
         }
         setPdfPages(pages);
         setLoading(false);
@@ -139,18 +246,14 @@ export default function BookReader({ book, supabase, onClose }) {
 
       if (isEpub) {
         const blob = new Blob([buffer], { type: "application/epub+zip" });
-        const objectUrl = URL.createObjectURL(blob);
-        publication = ePub(objectUrl);
+        epubObjectUrl = URL.createObjectURL(blob);
+        publication = ePub(epubObjectUrl);
         epubBookRef.current = publication;
         await publication.ready;
-        if (cancelled) {
-          URL.revokeObjectURL(objectUrl);
-          return;
-        }
+        if (cancelled) return;
 
         const navigation = publication.navigation?.toc || [];
         setEpubToc(navigation);
-        setEpubChapters(navigation);
         rendition = publication.renderTo(epubHostRef.current, {
           width: "100%",
           height: "100%",
@@ -167,24 +270,19 @@ export default function BookReader({ book, supabase, onClose }) {
         });
         await rendition.display();
         if (!cancelled) setLoading(false);
-        return () => URL.revokeObjectURL(objectUrl);
       }
     }
 
-    let revokeEpubUrl = null;
-    Promise.resolve()
-      .then(loadBook)
-      .then(cleanup => { revokeEpubUrl = cleanup; })
-      .catch(loadError => {
-        if (!cancelled) {
-          setError(loadError?.message || "Something went wrong while preparing this book.");
-          setLoading(false);
-        }
-      });
+    loadBook().catch(loadError => {
+      if (!cancelled) {
+        setError(loadError?.message || "Something went wrong while preparing this book.");
+        setLoading(false);
+      }
+    });
 
     return () => {
       cancelled = true;
-      if (typeof revokeEpubUrl === "function") revokeEpubUrl();
+      if (epubObjectUrl) URL.revokeObjectURL(epubObjectUrl);
       try { rendition?.destroy(); } catch {}
       try { publication?.destroy(); } catch {}
       renditionRef.current = null;
@@ -256,6 +354,17 @@ export default function BookReader({ book, supabase, onClose }) {
     }
   }, [isPdf, pdfPage, totalPages]);
 
+  const paperStyle = {
+    fontSize: `${fontSize}%`,
+    fontFamily: "Georgia, 'Times New Roman', serif",
+    lineHeight: 1.85,
+    letterSpacing: "0.01em",
+    fontWeight: 400,
+    textAlign: "left",
+    whiteSpace: "normal",
+    overflowWrap: "break-word"
+  };
+
   return (
     <main className={`ink-reader ${themeClass}`}>
       <header className="ink-reader-header">
@@ -321,10 +430,15 @@ export default function BookReader({ book, supabase, onClose }) {
 
           <section className="ink-reader-page-area">
             {isPdf && currentPdfPage && (
-              <article className="ink-reader-paper" style={{ fontSize: `${fontSize}%` }}>
+              <article className="ink-reader-paper ink-reader-pdf" style={paperStyle}>
                 <div className="ink-reader-page-number">— {currentPdfPage.number} —</div>
-                {currentPdfPage.text.split(/\n{2,}/).map((paragraph, index) => (
-                  <p key={`${currentPdfPage.number}-${index}`}>{paragraph}</p>
+                {currentPdfPage.paragraphs.map((paragraph, index) => (
+                  <p
+                    className="ink-reader-pdf-paragraph"
+                    key={`${currentPdfPage.number}-${index}`}
+                  >
+                    {paragraph}
+                  </p>
                 ))}
               </article>
             )}
@@ -335,7 +449,7 @@ export default function BookReader({ book, supabase, onClose }) {
               <article
                 ref={docxRef}
                 className="ink-reader-paper ink-reader-docx"
-                style={{ fontSize: `${fontSize}%` }}
+                style={paperStyle}
                 onScroll={onDocScroll}
                 dangerouslySetInnerHTML={{ __html: docHtml }}
               />
