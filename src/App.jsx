@@ -91,7 +91,7 @@ function App() {
       .eq("status", "published").order("created_at", { ascending: false });
     if (!error && data) {
       const mapped = data.map(b => ({ ...b, author: b.author_name, source: "database" }));
-      setBooks([...mapped, ...starterBooks.filter(s => !mapped.some(b => b.title.toLowerCase() === s.title.toLowerCase()))]);
+      setBooks(mapped);
     } else if (error) setNotice(`Could not refresh the library: ${error.message}`);
   }
 
