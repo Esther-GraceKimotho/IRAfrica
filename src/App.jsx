@@ -16,7 +16,7 @@ const ALLOWED_MANUSCRIPT_TYPES = [
 ];
 
 function App() {
-  const [books, setBooks] = useState(starterBooks);
+  const [books, setBooks] = useState([]);
   const [myBooks, setMyBooks] = useState([]);
   const [adminBooks, setAdminBooks] = useState([]);
   const [genre, setGenre] = useState("All stories");
