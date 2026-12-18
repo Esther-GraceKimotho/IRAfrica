@@ -7,11 +7,6 @@ import {
   Clock, BookMarked, RefreshCw, FileText, Download, Trash2, KeyRound
 } from "lucide-react";
 
-const starterBooks = [
-  { id: "almost-then-always", title: "Almost, Then Always", author: "Esther Grace Kimotho", genre: "Romance", description: "A story about longing, timing and the quiet ways love changes us.", status: "published", cover_url: "", source: "starter" },
-  { id: "fallen", title: "Fallen", author: "Esther Grace Kimotho", genre: "Romance", description: "A story of love, difficult truths and the things people carry in silence.", status: "published", cover_url: "", source: "starter" }
-];
-
 const genres = ["All stories", "Romance", "Fiction", "Fantasy", "Mystery", "Thriller", "Poetry", "Young Adult", "Non-fiction"];
 const MAX_MANUSCRIPT_SIZE = 50 * 1024 * 1024;
 const ALLOWED_MANUSCRIPT_TYPES = [
