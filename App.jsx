@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase, isSupabaseConfigured } from "./supabase";
+import BookReader from "./BookReader";
 import {
   BookOpen, Search, Menu, X, Feather, Users, Trophy, LogIn, Plus,
   LogOut, Library, MessageCircle, ShieldCheck, CheckCircle, XCircle,
   Clock, BookMarked, RefreshCw, FileText, Download, Trash2, KeyRound
 } from "lucide-react";
-import BookReader from "./BookReader";
 
 const starterBooks = [
   { id: "almost-then-always", title: "Almost, Then Always", author: "Esther Grace Kimotho", genre: "Romance", description: "A story about longing, timing and the quiet ways love changes us.", status: "published", cover_url: "", source: "starter" },
@@ -29,6 +29,7 @@ function App() {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [view, setView] = useState("home");
+  const [selectedBook, setSelectedBook] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [authMode, setAuthMode] = useState("login");
@@ -91,7 +92,7 @@ function App() {
   async function loadBooks() {
     if (!supabase) return;
     const { data, error } = await supabase.from("books")
-      .select("id,title,author_name,genre,description,cover_url,status,manuscript_path,manuscript_name")
+      .select("id,title,author_name,genre,description,cover_url,status,manuscript_path,manuscript_name,manuscript_type")
       .eq("status", "published").order("created_at", { ascending: false });
     if (!error && data) {
       const mapped = data.map(b => ({ ...b, author: b.author_name, source: "database" }));
@@ -111,7 +112,7 @@ function App() {
   async function loadMyBooks() {
     if (!supabase || !user) return;
     const { data, error } = await supabase.from("books")
-      .select("id,title,genre,description,cover_url,status,rejection_reason,created_at,manuscript_path,manuscript_name")
+      .select("id,title,genre,description,cover_url,status,rejection_reason,created_at,manuscript_path,manuscript_name,manuscript_type")
       .eq("author_id", user.id).order("created_at", { ascending: false });
     if (error) setNotice(error.message);
     else setMyBooks(data || []);
@@ -120,7 +121,7 @@ function App() {
   async function loadAdminBooks() {
     if (!supabase || profile?.role !== "admin") return;
     const { data, error } = await supabase.from("books")
-      .select("id,title,author_name,author_id,genre,description,status,rejection_reason,created_at,manuscript_path,manuscript_name")
+      .select("id,title,author_name,author_id,genre,description,status,rejection_reason,created_at,manuscript_path,manuscript_name,manuscript_type")
       .order("created_at", { ascending: false });
     if (error) setNotice(`Could not load submissions: ${error.message}`);
     else setAdminBooks(data || []);
@@ -310,6 +311,17 @@ function App() {
     else window.open(data.signedUrl, "_blank", "noopener,noreferrer");
   }
 
+  function openBook(book) {
+    if (!book.manuscript_path) {
+      setNotice("The complete manuscript for this title is not available yet.");
+      return;
+    }
+    setSelectedBook(book);
+    setView("readingRoom");
+    setMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   async function reviewBook(bookId, status) {
     if (!supabase || profile?.role !== "admin") return;
     const reason = status === "rejected" ? window.prompt("Optional: explain why this submission was rejected.") : null;
@@ -325,6 +337,7 @@ function App() {
   async function logout() {
     if (supabase) await supabase.auth.signOut();
     setProfile(null);
+    setSelectedBook(null);
     setView("home");
     setNotice("You have signed out.");
   }
@@ -342,13 +355,13 @@ function App() {
 
   return <div className="app-shell">
     <header className="topbar">
-      <a className="brand" href="#" onClick={e => { e.preventDefault(); nav("home"); }}>
+      <a className="brand" href="#" onClick={e => { e.preventDefault(); nav("home"); setSelectedBook(null); }}>
         <span className="brand-mark"><Feather size={21}/></span>
         <span><b>InkRoute</b><small>AFRICA</small></span>
       </a>
       <button className="mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle menu">{menuOpen ? <X/> : <Menu/>}</button>
       <nav className={menuOpen ? "nav-links open" : "nav-links"}>
-        <button onClick={() => nav("home")}>Explore</button>
+        <button onClick={() => { nav("home"); setSelectedBook(null); }}>Explore</button>
         <button onClick={() => nav("community")}>Community</button>
         <button onClick={() => nav("competitions")}>Competitions</button>
         {user ? <><button onClick={openDashboard}>My dashboard</button><button className="nav-cta" onClick={logout}><LogOut size={15}/> Sign out</button></> :
@@ -375,12 +388,24 @@ function App() {
         <div className="genre-tabs">{genres.map(g => <button key={g} className={genre === g ? "active" : ""} onClick={() => setGenre(g)}>{g}</button>)}</div>
         <div className="book-grid">{visibleBooks.map(book => <article className="book-card" key={book.id}>
           <div className="cover-placeholder"><div className="cover-lines"/><Feather size={27}/><span>{book.title}</span><small>{book.author}</small></div>
-          <div className="book-info"><span className="book-genre">{book.genre}</span><h3>{book.title}</h3><p>by {book.author}</p><button onClick={() => book.manuscript_path ? openManuscript(book) : setNotice("The reading experience for this title will be added in a later phase.")}>View book <span>↗</span></button></div>
+          <div className="book-info"><span className="book-genre">{book.genre}</span><h3>{book.title}</h3><p>by {book.author}</p><button onClick={() => openBook(book)}>Read book <span>→</span></button></div>
         </article>)}
         {!visibleBooks.length && <p className="empty-state">No books match that search yet. Try another genre or search term.</p>}</div>
       </main>
       <section className="join-banner"><div><span className="eyebrow">YOUR STORY STARTS HERE</span><h2>Read a little. Write a lot.<br/><em>Belong always.</em></h2></div><button className="light-btn" onClick={() => { setAuthMode("signup"); nav("auth"); }}>Create your free account <span>→</span></button></section>
     </>}
+
+    {view === "readingRoom" && selectedBook && (
+      <BookReader
+        book={selectedBook}
+        supabase={supabase}
+        onClose={() => {
+          setSelectedBook(null);
+          setView("home");
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+      />
+    )}
 
     {view === "auth" && <main className="form-page"><div className="form-card"><span className="eyebrow">WELCOME TO INKROUTE</span><h1>{authMode === "login" ? "Good to have you back." : "Find your place here."}</h1><p>{authMode === "login" ? "Sign in to return to your reading and writing world." : "Create an account and join our growing community."}</p>
       <form onSubmit={handleAuth}>
