@@ -45,7 +45,7 @@ create policy "Profiles are viewable by everyone"
 on public.profiles for select using (true);
 
 create policy "Users can create their own profile"
-on public.profiles for insert with check (auth.uid() = id);
+on public.profiles for insert with check (auth.uid() = id and role <> 'admin');
 
 create policy "Users can update their own profile"
 on public.profiles for update using (auth.uid() = id) with check (auth.uid() = id);
@@ -66,6 +66,28 @@ with check (author_id = auth.uid() and status = 'pending');
 
 create policy "Admins can update publication status"
 on public.books for update using (public.is_admin()) with check (public.is_admin());
+
+-- Block role changes from ordinary profile updates. Admin promotion can still
+-- be performed by an administrator or directly in the Supabase SQL Editor.
+create or replace function public.prevent_profile_role_escalation()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.role is distinct from old.role and not public.is_admin() then
+    raise exception 'Only an administrator can change account roles.'
+      using errcode = '42501';
+  end if;
+
+  return new;
+end;
+$$;
+
+create trigger prevent_profile_role_escalation
+before update of role on public.profiles
+for each row execute function public.prevent_profile_role_escalation();
 
 -- Create a profile automatically after Supabase Auth sign-up.
 create or replace function public.handle_new_user()
