@@ -35,7 +35,8 @@ VITE_SUPABASE_URL=https://YOUR_PROJECT_ID.supabase.co
 VITE_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_OR_PUBLISHABLE_KEY
 ```
 5. In Supabase Dashboard > SQL Editor, run all of `supabase/schema.sql`.
-6. Restart the dev server after changing `.env`.
+6. For an existing database, also run `supabase/security_hardening.sql` to prevent users from assigning themselves the admin role.
+7. Restart the dev server after changing `.env`.
 
 Never put a Supabase service-role key in frontend code. The anon/publishable key is designed for browser use when Row Level Security is correctly configured.
 
