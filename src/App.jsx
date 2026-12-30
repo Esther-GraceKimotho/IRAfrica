@@ -367,27 +367,25 @@ function App() {
     {notice && <div className="notice"><span>{notice}</span><button onClick={() => setNotice("")}><X size={16}/></button></div>}
 
     {view === "home" && <>
-      <section className="hero">
+      <section className="editorial-hero">
         <div className="hero-copy">
-          <span className="eyebrow">A HOME FOR AFRICAN STORIES</span>
-          <h1>Every story deserves<br/><em>a place to belong.</em></h1>
-          <p>Discover new voices, share the stories you write, and find your people along the way.</p>
-          <div className="hero-actions"><button className="primary-btn" onClick={() => document.getElementById("library")?.scrollIntoView({ behavior: "smooth" })}>Explore the library <BookOpen size={17}/></button><button className="text-btn" onClick={() => { setAuthMode("signup"); nav("auth"); }}>Join the community <span>→</span></button></div>
-          <div className="hero-note"><span className="tiny-dot"/> Read. Write. Connect.</div>
+          <span className="eyebrow">AN INDEPENDENT HOME FOR STORIES</span>
+          <h1>Stories<br/>worth<br/>keeping<br/>close.</h1>
+          <p>A considered collection of fiction, romance, poetry and new voices from across Africa — for readers who believe a story can change the atmosphere of a room.</p>
+          <div className="hero-actions"><button className="primary-btn" onClick={() => document.getElementById("library")?.scrollIntoView({behavior:"smooth"})}>Explore the collection <BookOpen size={16}/></button><button className="text-btn" onClick={() => nav("community")}>Our story <span>→</span></button></div>
         </div>
-        <div className="hero-art"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><div className="book-stack"><div className="book book-back">STORIES<br/>UNFOLD</div><div className="book book-front"><span>INKROUTE<br/>AFRICA</span><Feather size={34}/><small>WORDS THAT<br/>BRING US HOME</small></div></div><span className="floating-note note-one">Your next favourite story</span><span className="floating-note note-two">Made for readers & writers</span></div>
+        <div className="hero-photo"><img src="https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1500&q=88" alt="A warm independent bookshop lined with books"/><span>A world made of words</span></div>
       </section>
-      <section className="values-strip"><div><BookOpen/><span><b>Discover</b><small>Stories across genres</small></span></div><div><Users/><span><b>Connect</b><small>Readers and writers together</small></span></div><div><Trophy/><span><b>Create</b><small>Challenges and competitions</small></span></div></section>
       <main id="library" className="library-section">
-        <div className="section-heading"><div><span className="eyebrow">THE READING ROOM</span><h2>Find your next <em>favourite.</em></h2><p>Browse the shelves or follow the feeling.</p></div><div className="search-box"><Search size={17}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search books or authors"/></div></div>
+        <div className="section-heading"><div><span className="eyebrow">THE CURRENT SHELF</span><h2>Books to begin with</h2><p>Good stories have a way of finding us.</p></div><div className="search-box"><Search size={17}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search books or authors"/></div></div>
         <div className="genre-tabs">{genres.map(g => <button key={g} className={genre === g ? "active" : ""} onClick={() => setGenre(g)}>{g}</button>)}</div>
         <div className="book-grid">{visibleBooks.map(book => <article className="book-card" key={book.id}>
-          <div className="cover-placeholder"><div className="cover-lines"/><Feather size={27}/><span>{book.title}</span><small>{book.author}</small></div>
+          <div className="cover-placeholder"><div className="cover-lines"/><span className="cover-mark">IR</span><span>{book.title}</span><small>{book.author}</small></div>
           <div className="book-info"><span className="book-genre">{book.genre}</span><h3>{book.title}</h3><p>by {book.author}</p><button onClick={() => openBook(book)}>Read book <span>→</span></button></div>
         </article>)}
         {!visibleBooks.length && <p className="empty-state">No books match that search yet. Try another genre or search term.</p>}</div>
       </main>
-      <section className="join-banner"><div><span className="eyebrow">YOUR STORY STARTS HERE</span><h2>Read a little. Write a lot.<br/><em>Belong always.</em></h2></div><button className="light-btn" onClick={() => { setAuthMode("signup"); nav("auth"); }}>Create your free account <span>→</span></button></section>
+      <section className="join-banner"><div><span className="eyebrow">FOR THE LOVE OF STORIES</span><h2>Read deeply.<br/><em>Write freely.</em></h2><p>A home for the stories we carry and the voices still finding their way.</p></div><button className="light-btn" onClick={() => { setAuthMode("signup"); nav("auth"); }}>Create your free account <span>→</span></button></section>
     </>}
 
     {view === "readingRoom" && selectedBook && (
